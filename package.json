@@ -7,16 +7,23 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js"
   },
-  "keywords": ["srt", "ffmpeg", "streaming", "mpegts"],
+  "keywords": [
+    "srt",
+    "ffmpeg",
+    "streaming",
+    "mpegts"
+  ],
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "express": "^4.18.2",
+    "@anthropic-ai/sdk": "^0.32.1",
     "body-parser": "^1.20.2",
     "cors": "^2.8.5",
+    "express": "^4.18.2",
     "express-rate-limit": "^7.1.5",
-    "@anthropic-ai/sdk": "^0.32.1",
-    "nano": "^10.1.2"
+    "nano": "^10.1.2",
+    "swagger-jsdoc": "^6.2.8",
+    "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
     "nodemon": "^3.0.1"

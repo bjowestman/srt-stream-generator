@@ -5,15 +5,16 @@ FFmpeg-powered MPEG-TS test stream generator with SRT output. Generates syntheti
 ## Features
 
 - 🎥 FFmpeg test pattern generation (color bars, SMPTE bars, etc.)
-- 📡 SRT output for low-latency streaming
+- 📡 SRT output for low-latency streaming (caller/listener modes)
 - 🎨 Modern web UI for stream management
 - 🐳 Docker support for easy deployment
 - ⚙️ Configurable codecs, bitrates, and resolutions
-- 🎵 Synthetic audio tone generation (1kHz sine wave)
+- 🎵 Multiple audio track support (up to 3 tracks)
+- 🔊 Various audio generators (sine waves at different frequencies, white/pink/brown noise)
+- 🎶 Audio-only streaming mode
 - 📊 Real-time stream monitoring
+- 📚 Interactive API documentation (Swagger UI)
 - ✅ No input source required
-- ℹ️ Video codec information powered by Anthropic Claude API
-- 💾 Save and load stream configurations (PostgreSQL database)
 
 ## Requirements
 
@@ -60,40 +61,92 @@ docker run -p 8080:3000 -e PORT=3000 srt-stream-generator
 
 ## Usage
 
+### Web Interface
+
 1. Open the web interface at `http://localhost:3000`
 2. Fill in the stream configuration:
    - **Stream ID**: Unique identifier for your stream
+   - **Audio Only**: Check to create an audio-only stream (no video)
+
+   **Video Settings** (if not audio-only):
    - **Test Pattern**: Choose from color bars, SMPTE bars, RGB test source, etc.
    - **Resolution**: Select output resolution (1920x1080, 1280x720, etc.)
+   - **Video Codec**: H.264 or H.265
+   - **Video Bitrate**: e.g., 2000k, 3000k
+
+   **SRT Settings**:
    - **SRT Host**: Destination IP address (default: 127.0.0.1)
    - **SRT Port**: Destination port (default: 9000)
-   - **SRT Mode**: `caller` (default) or `listener`
-   - **Video/Audio Settings**: Configure codecs and bitrates
+   - **SRT Mode**: `listener` (default) or `caller`
+
+   **Audio Tracks** (1-3 tracks):
+   - **Audio Type**: Sine wave (various frequencies) or noise (white/pink/brown)
+   - **Audio Codec**: AAC or MP3
+   - **Audio Bitrate**: e.g., 128k, 192k
+   - Enable additional audio tracks (Track 2 & 3) as needed
 
 3. Click "Start Stream" to begin streaming
 4. Monitor active streams in the "Active Streams" section
 5. Click "Stop" to terminate a stream
 
-**Note:** The application automatically generates test video (configurable patterns) and audio (1kHz sine wave) - no external input source is needed!
+**Note:** The application automatically generates test video (configurable patterns) and audio (various sine waves and noise types) - no external input source is needed!
+
+### API Documentation
+
+Interactive API documentation is available via Swagger UI at `http://localhost:3000/api-docs`
 
 ## API Endpoints
 
 ### Start Stream
+
+#### With Video
 ```bash
 POST /api/stream/start
 Content-Type: application/json
 
 {
   "streamId": "my-stream",
+  "audioOnly": false,
   "testPattern": "testsrc",
   "resolution": "1280x720",
   "srtHost": "127.0.0.1",
   "srtPort": "9000",
-  "srtMode": "caller",
+  "srtMode": "listener",
   "videoCodec": "libx264",
   "videoBitrate": "2000k",
-  "audioCodec": "aac",
-  "audioBitrate": "128k"
+  "audioTracks": [
+    {
+      "type": "sine:frequency=1000",
+      "codec": "aac",
+      "bitrate": "128k"
+    }
+  ]
+}
+```
+
+#### Audio Only (Multiple Tracks)
+```bash
+POST /api/stream/start
+Content-Type: application/json
+
+{
+  "streamId": "audio-only-stream",
+  "audioOnly": true,
+  "srtHost": "127.0.0.1",
+  "srtPort": "9001",
+  "srtMode": "listener",
+  "audioTracks": [
+    {
+      "type": "sine:frequency=440",
+      "codec": "aac",
+      "bitrate": "128k"
+    },
+    {
+      "type": "sine:frequency=261.63",
+      "codec": "aac",
+      "bitrate": "128k"
+    }
+  ]
 }
 ```
 
@@ -102,6 +155,15 @@ Content-Type: application/json
 - `testsrc2` - Alternative test source
 - `smptebars` - SMPTE color bars
 - `rgbtestsrc` - RGB test pattern
+
+**Available Audio Types:**
+- `sine:frequency=1000` - 1000 Hz sine wave
+- `sine:frequency=440` - 440 Hz sine wave (A4)
+- `sine:frequency=261.63` - 261.63 Hz sine wave (C4)
+- `sine:frequency=329.63` - 329.63 Hz sine wave (E4)
+- `anoisesrc=amplitude=0.1:color=white` - White noise
+- `anoisesrc=amplitude=0.1:color=pink` - Pink noise
+- `anoisesrc=amplitude=0.1:color=brown` - Brown noise
 
 ### Stop Stream
 ```bash
@@ -133,8 +195,6 @@ GET /health
 Environment variables:
 - `PORT`: Server port (default: 3000)
 - `API_KEY`: Optional API key for authentication
-- `ANTHROPIC_API_KEY`: Anthropic API key for codec info feature
-- `COUCHDB_URL`: CouchDB connection URL for saving configurations
 - `CORS_ORIGIN`: Allowed CORS origin (default: `*`)
 - `MAX_STREAMS`: Maximum concurrent streams (default: 10)
 
@@ -152,82 +212,61 @@ curl -H "X-API-Key: your-secret-key-here" http://localhost:3000/api/streams
 
 See [SECURITY.md](SECURITY.md) for complete security documentation.
 
-### Codec Information Feature
+## Examples
 
-The application includes a codec information feature powered by Anthropic's Claude API. To enable it:
-
-```bash
-export ANTHROPIC_API_KEY=your-anthropic-api-key
-```
-
-Click the "ℹ️ Info" button next to the Video Codec dropdown to get detailed information about the selected codec. You can also query codec info via API:
-
-```bash
-curl "http://localhost:3000/api/codec-info?codec=libx264"
-```
-
-Response:
-```json
-{
-  "success": true,
-  "codec": "libx264",
-  "info": "Technical information about the codec...",
-  "timestamp": "2025-10-08T12:00:00.000Z"
-}
-```
-
-### Configuration Database
-
-The application supports saving and loading stream configurations to a CouchDB database. Set up the database:
-
-```bash
-export COUCHDB_URL="http://admin:password@localhost:5984"
-```
-
-**Features:**
-- **Save configurations**: Click "💾 Save Config" to save current settings
-- **Load configurations**: Click "📂 Load Config" to view and load saved settings
-- **Delete configurations**: Remove unwanted configurations
-- Configurations are stored with timestamps and can be updated
-- The database `stream_configurations` is automatically created on first use
-
-**API Endpoints:**
-```bash
-# Save configuration
-POST /api/config/save
-{
-  "name": "my-config",
-  "testPattern": "smptebars",
-  "resolution": "1920x1080",
-  ...
-}
-
-# List all configurations
-GET /api/config/list
-
-# Get specific configuration
-GET /api/config/:name
-
-# Delete configuration
-DELETE /api/config/:name
-```
-
-## Example: Streaming SMPTE Color Bars
+### Example 1: Streaming SMPTE Color Bars with Single Audio Track
 
 ```bash
 curl -X POST http://localhost:3000/api/stream/start \
   -H "Content-Type: application/json" \
   -d '{
     "streamId": "test-pattern",
+    "audioOnly": false,
     "testPattern": "smptebars",
     "resolution": "1920x1080",
     "srtHost": "127.0.0.1",
     "srtPort": "9000",
-    "srtMode": "caller",
+    "srtMode": "listener",
     "videoCodec": "libx264",
     "videoBitrate": "3000k",
-    "audioCodec": "aac",
-    "audioBitrate": "128k"
+    "audioTracks": [
+      {
+        "type": "sine:frequency=1000",
+        "codec": "aac",
+        "bitrate": "128k"
+      }
+    ]
+  }'
+```
+
+### Example 2: Audio-Only Stream with Multiple Tracks
+
+```bash
+curl -X POST http://localhost:3000/api/stream/start \
+  -H "Content-Type: application/json" \
+  -d '{
+    "streamId": "multi-audio",
+    "audioOnly": true,
+    "srtHost": "127.0.0.1",
+    "srtPort": "9001",
+    "srtMode": "listener",
+    "audioTracks": [
+      {
+        "type": "sine:frequency=440",
+        "codec": "aac",
+        "bitrate": "192k"
+      },
+      {
+        "type": "sine:frequency=261.63",
+        "codec": "aac",
+        "bitrate": "192k"
+      },
+      {
+        "type": "anoisesrc=amplitude=0.1:color=white",
+        "codec": "aac",
+        "bitrate": "128k"
+      }
+    ]
   }'
 ```
 
@@ -269,6 +308,3 @@ ffplay srt://127.0.0.1:9000?mode=listener
 
 MIT
 
-## Author
-
-Created with Claude Code

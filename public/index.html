@@ -13,7 +13,7 @@
 
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #2d5016 0%, #1a3d0f 100%);
             min-height: 100vh;
             padding: 20px;
         }
@@ -82,7 +82,7 @@
 
         input:focus, select:focus {
             outline: none;
-            border-color: #667eea;
+            border-color: #2d5016;
         }
 
         .button-group {
@@ -102,14 +102,14 @@
         }
 
         .btn-primary {
-            background: #667eea;
+            background: #2d5016;
             color: white;
         }
 
         .btn-primary:hover {
-            background: #5568d3;
+            background: #1a3d0f;
             transform: translateY(-2px);
-            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+            box-shadow: 0 5px 15px rgba(45, 80, 22, 0.4);
         }
 
         .btn-danger {
@@ -151,7 +151,7 @@
 
         .stream-id {
             font-weight: 700;
-            color: #667eea;
+            color: #2d5016;
             font-size: 1.1rem;
             margin-bottom: 8px;
         }
@@ -235,23 +235,50 @@
                         <input type="text" id="streamId" required placeholder="my-stream-1">
                     </div>
                     <div class="form-group">
-                        <label>Test Pattern</label>
-                        <select id="testPattern">
-                            <option value="testsrc">Test Source (Color Bars)</option>
-                            <option value="testsrc2">Test Source 2</option>
-                            <option value="smptebars">SMPTE Bars</option>
-                            <option value="rgbtestsrc">RGB Test Source</option>
-                        </select>
+                        <label style="display: flex; align-items: center; cursor: pointer; margin-bottom: 0;">
+                            <input type="checkbox" id="audioOnly" style="margin-right: 8px;">
+                            <span>Audio Only (No Video)</span>
+                        </label>
                     </div>
-                    <div class="form-group">
-                        <label>Resolution</label>
-                        <select id="resolution">
-                            <option value="1920x1080">1920x1080 (Full HD)</option>
-                            <option value="1280x720" selected>1280x720 (HD)</option>
-                            <option value="854x480">854x480 (SD)</option>
-                            <option value="640x360">640x360</option>
-                        </select>
+                </div>
+
+                <div id="videoSettings">
+                    <h3 style="margin-top: 25px; margin-bottom: 15px; color: #333;">Video Settings</h3>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Test Pattern</label>
+                            <select id="testPattern">
+                                <option value="testsrc">Test Source (Color Bars)</option>
+                                <option value="testsrc2">Test Source 2</option>
+                                <option value="smptebars">SMPTE Bars</option>
+                                <option value="rgbtestsrc">RGB Test Source</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Resolution</label>
+                            <select id="resolution">
+                                <option value="1920x1080">1920x1080 (Full HD)</option>
+                                <option value="1280x720" selected>1280x720 (HD)</option>
+                                <option value="854x480">854x480 (SD)</option>
+                                <option value="640x360">640x360</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Video Codec</label>
+                            <select id="videoCodec">
+                                <option value="libx264">H.264</option>
+                                <option value="libx265">H.265</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Video Bitrate</label>
+                            <input type="text" id="videoBitrate" placeholder="2000k" value="2000k">
+                        </div>
                     </div>
+                </div>
+
+                <h3 style="margin-top: 25px; margin-bottom: 15px; color: #333;">SRT Settings</h3>
+                <div class="form-grid">
                     <div class="form-group">
                         <label>SRT Host *</label>
                         <input type="text" id="srtHost" required placeholder="127.0.0.1" value="127.0.0.1">
@@ -264,71 +291,128 @@
                         <label>SRT Mode</label>
                         <select id="srtMode">
                             <option value="caller">Caller</option>
-                            <option value="listener">Listener</option>
+                            <option value="listener" selected>Listener</option>
                         </select>
                     </div>
-                    <div class="form-group">
-                        <label>Video Codec</label>
-                        <div style="display: flex; gap: 8px; align-items: center;">
-                            <select id="videoCodec" style="flex: 1;">
-                                <option value="libx264">H.264</option>
-                                <option value="libx265">H.265</option>
-                            </select>
-                            <button type="button" onclick="showCodecInfo()" style="background: #667eea; color: white; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; white-space: nowrap;">
-                                ℹ️ Info
-                            </button>
+                </div>
+
+                <h3 style="margin-top: 25px; margin-bottom: 15px; color: #333;">Audio Tracks</h3>
+                <div id="audioTracksContainer">
+                    <!-- Audio Track 1 -->
+                    <div class="audio-track" style="background: #f9fafb; padding: 15px; border-radius: 8px; margin-bottom: 15px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <h4 style="margin: 0; color: #2d5016;">Audio Track 1</h4>
+                        </div>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label>Audio Type</label>
+                                <select id="audioType1">
+                                    <option value="sine:frequency=1000">Sine Wave (1000 Hz)</option>
+                                    <option value="sine:frequency=440">Sine Wave (440 Hz - A4)</option>
+                                    <option value="sine:frequency=261.63">Sine Wave (261.63 Hz - C4)</option>
+                                    <option value="sine:frequency=329.63">Sine Wave (329.63 Hz - E4)</option>
+                                    <option value="anoisesrc=amplitude=0.1:color=white">White Noise</option>
+                                    <option value="anoisesrc=amplitude=0.1:color=pink">Pink Noise</option>
+                                    <option value="anoisesrc=amplitude=0.1:color=brown">Brown Noise</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Audio Codec</label>
+                                <select id="audioCodec1">
+                                    <option value="aac">AAC</option>
+                                    <option value="mp3">MP3</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Audio Bitrate</label>
+                                <input type="text" id="audioBitrate1" placeholder="128k" value="128k">
+                            </div>
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label>Video Bitrate</label>
-                        <input type="text" id="videoBitrate" placeholder="2000k" value="2000k">
+
+                    <!-- Audio Track 2 -->
+                    <div class="audio-track" style="background: #f9fafb; padding: 15px; border-radius: 8px; margin-bottom: 15px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <h4 style="margin: 0; color: #2d5016;">Audio Track 2</h4>
+                            <label style="display: flex; align-items: center; cursor: pointer;">
+                                <input type="checkbox" id="enableAudio2" style="margin-right: 5px;">
+                                <span>Enable</span>
+                            </label>
+                        </div>
+                        <div class="form-grid" id="audio2Controls" style="display: none;">
+                            <div class="form-group">
+                                <label>Audio Type</label>
+                                <select id="audioType2">
+                                    <option value="sine:frequency=1000">Sine Wave (1000 Hz)</option>
+                                    <option value="sine:frequency=440" selected>Sine Wave (440 Hz - A4)</option>
+                                    <option value="sine:frequency=261.63">Sine Wave (261.63 Hz - C4)</option>
+                                    <option value="sine:frequency=329.63">Sine Wave (329.63 Hz - E4)</option>
+                                    <option value="anoisesrc=amplitude=0.1:color=white">White Noise</option>
+                                    <option value="anoisesrc=amplitude=0.1:color=pink">Pink Noise</option>
+                                    <option value="anoisesrc=amplitude=0.1:color=brown">Brown Noise</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Audio Codec</label>
+                                <select id="audioCodec2">
+                                    <option value="aac">AAC</option>
+                                    <option value="mp3">MP3</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Audio Bitrate</label>
+                                <input type="text" id="audioBitrate2" placeholder="128k" value="128k">
+                            </div>
+                        </div>
                     </div>
-                    <div class="form-group">
-                        <label>Audio Codec</label>
-                        <select id="audioCodec">
-                            <option value="aac">AAC</option>
-                            <option value="mp3">MP3</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Audio Bitrate</label>
-                        <input type="text" id="audioBitrate" placeholder="128k" value="128k">
+
+                    <!-- Audio Track 3 -->
+                    <div class="audio-track" style="background: #f9fafb; padding: 15px; border-radius: 8px; margin-bottom: 15px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <h4 style="margin: 0; color: #2d5016;">Audio Track 3</h4>
+                            <label style="display: flex; align-items: center; cursor: pointer;">
+                                <input type="checkbox" id="enableAudio3" style="margin-right: 5px;">
+                                <span>Enable</span>
+                            </label>
+                        </div>
+                        <div class="form-grid" id="audio3Controls" style="display: none;">
+                            <div class="form-group">
+                                <label>Audio Type</label>
+                                <select id="audioType3">
+                                    <option value="sine:frequency=1000">Sine Wave (1000 Hz)</option>
+                                    <option value="sine:frequency=440">Sine Wave (440 Hz - A4)</option>
+                                    <option value="sine:frequency=261.63" selected>Sine Wave (261.63 Hz - C4)</option>
+                                    <option value="sine:frequency=329.63">Sine Wave (329.63 Hz - E4)</option>
+                                    <option value="anoisesrc=amplitude=0.1:color=white">White Noise</option>
+                                    <option value="anoisesrc=amplitude=0.1:color=pink">Pink Noise</option>
+                                    <option value="anoisesrc=amplitude=0.1:color=brown">Brown Noise</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Audio Codec</label>
+                                <select id="audioCodec3">
+                                    <option value="aac">AAC</option>
+                                    <option value="mp3">MP3</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Audio Bitrate</label>
+                                <input type="text" id="audioBitrate3" placeholder="128k" value="128k">
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="button-group">
                     <button type="submit" class="btn-primary">Start Stream</button>
-                    <button type="button" class="btn-secondary" onclick="saveConfiguration()">💾 Save Config</button>
-                    <button type="button" class="btn-secondary" onclick="showLoadConfigs()">📂 Load Config</button>
                     <button type="button" class="btn-secondary" onclick="loadStreams()">Refresh Streams</button>
                 </div>
             </form>
-        </div>
-
-        <div class="card" id="savedConfigsCard" style="display: none;">
-            <h2>Saved Configurations</h2>
-            <div id="savedConfigsList" class="streams-list">
-                <div class="empty-state">No saved configurations</div>
-            </div>
         </div>
 
         <div class="card">
             <h2>Active Streams</h2>
             <div id="streamsList" class="streams-list">
                 <div class="empty-state">No active streams</div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Codec Info Modal -->
-    <div id="codecModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 1000; align-items: center; justify-content: center;">
-        <div style="background: white; border-radius: 12px; padding: 30px; max-width: 600px; width: 90%; box-shadow: 0 10px 40px rgba(0,0,0,0.3); position: relative;">
-            <button onclick="closeCodecModal()" style="position: absolute; top: 15px; right: 15px; background: none; border: none; font-size: 24px; cursor: pointer; color: #666;">&times;</button>
-            <h2 style="margin-top: 0; color: #2d3748;">Video Codec Information</h2>
-            <div id="codecInfoContent" style="margin: 20px 0; line-height: 1.8; color: #4a5568;">
-                <p style="text-align: center; color: #667eea;">Loading...</p>
-            </div>
-            <div style="display: flex; justify-content: flex-end; margin-top: 20px;">
-                <button onclick="closeCodecModal()" style="background: #667eea; color: white; border: none; padding: 10px 24px; border-radius: 8px; cursor: pointer; font-weight: 600;">Close</button>
             </div>
         </div>
     </div>
@@ -344,62 +428,66 @@
         // Auto-refresh streams every 5 seconds
         setInterval(loadStreams, 5000);
 
-        // Show codec information modal
-        async function showCodecInfo() {
-            const codecSelect = document.getElementById('videoCodec');
-            const codec = codecSelect.value;
-            const codecName = codecSelect.options[codecSelect.selectedIndex].text;
+        // Handle audio-only mode toggle
+        document.getElementById('audioOnly').addEventListener('change', (e) => {
+            document.getElementById('videoSettings').style.display = e.target.checked ? 'none' : 'block';
+        });
 
-            // Show modal
-            const modal = document.getElementById('codecModal');
-            modal.style.display = 'flex';
-            document.getElementById('codecInfoContent').innerHTML = '<p style="text-align: center; color: #667eea;">Loading codec information...</p>';
+        // Handle audio track enable/disable
+        document.getElementById('enableAudio2').addEventListener('change', (e) => {
+            document.getElementById('audio2Controls').style.display = e.target.checked ? 'grid' : 'none';
+        });
 
-            try {
-                const response = await fetch(`${API_URL}/api/codec-info?codec=${encodeURIComponent(codec)}`);
-                const data = await response.json();
-
-                if (response.ok && data.success) {
-                    document.getElementById('codecInfoContent').innerHTML = `
-                        <div style="background: #f7fafc; padding: 15px; border-radius: 8px; margin-bottom: 15px;">
-                            <strong style="color: #667eea; font-size: 1.1rem;">${codecName}</strong>
-                            <span style="color: #a0aec0; margin-left: 10px;">(${codec})</span>
-                        </div>
-                        <p style="white-space: pre-line;">${data.info}</p>
-                    `;
-                } else {
-                    document.getElementById('codecInfoContent').innerHTML = `
-                        <p style="color: #e53e3e;">Failed to load codec information. ${data.error || ''}</p>
-                    `;
-                }
-            } catch (error) {
-                console.error('Failed to load codec info:', error);
-                document.getElementById('codecInfoContent').innerHTML = `
-                    <p style="color: #e53e3e;">Error loading codec information.</p>
-                `;
-            }
-        }
-
-        // Close codec modal
-        function closeCodecModal() {
-            document.getElementById('codecModal').style.display = 'none';
-        }
+        document.getElementById('enableAudio3').addEventListener('change', (e) => {
+            document.getElementById('audio3Controls').style.display = e.target.checked ? 'grid' : 'none';
+        });
 
         document.getElementById('streamForm').addEventListener('submit', async (e) => {
             e.preventDefault();
 
+            // Collect audio tracks
+            const audioTracks = [
+                {
+                    type: document.getElementById('audioType1').value,
+                    codec: document.getElementById('audioCodec1').value,
+                    bitrate: document.getElementById('audioBitrate1').value
+                }
+            ];
+
+            if (document.getElementById('enableAudio2').checked) {
+                audioTracks.push({
+                    type: document.getElementById('audioType2').value,
+                    codec: document.getElementById('audioCodec2').value,
+                    bitrate: document.getElementById('audioBitrate2').value
+                });
+            }
+
+            if (document.getElementById('enableAudio3').checked) {
+                audioTracks.push({
+                    type: document.getElementById('audioType3').value,
+                    codec: document.getElementById('audioCodec3').value,
+                    bitrate: document.getElementById('audioBitrate3').value
+                });
+            }
+
+            const audioOnly = document.getElementById('audioOnly').checked;
+
             const streamData = {
                 streamId: document.getElementById('streamId').value,
-                testPattern: document.getElementById('testPattern').value,
-                resolution: document.getElementById('resolution').value,
+                audioOnly: audioOnly,
                 srtHost: document.getElementById('srtHost').value,
                 srtPort: document.getElementById('srtPort').value,
                 srtMode: document.getElementById('srtMode').value,
-                videoCodec: document.getElementById('videoCodec').value,
-                videoBitrate: document.getElementById('videoBitrate').value,
-                audioCodec: document.getElementById('audioCodec').value,
-                audioBitrate: document.getElementById('audioBitrate').value
+                audioTracks: audioTracks
             };
+
+            // Only include video settings if not audio-only
+            if (!audioOnly) {
+                streamData.testPattern = document.getElementById('testPattern').value;
+                streamData.resolution = document.getElementById('resolution').value;
+                streamData.videoCodec = document.getElementById('videoCodec').value;
+                streamData.videoBitrate = document.getElementById('videoBitrate').value;
+            }
 
             try {
                 const response = await fetch(`${API_URL}/api/stream/start`, {
@@ -434,7 +522,21 @@
                     return;
                 }
 
-                streamsList.innerHTML = data.streams.map(stream => `
+                streamsList.innerHTML = data.streams.map(stream => {
+                    const audioTracksHtml = stream.config.audioTracks.map((track, index) => {
+                        const audioTypeName = track.type.includes('sine') ?
+                            `Sine ${track.type.match(/frequency=([0-9.]+)/)?.[1]}Hz` :
+                            track.type.includes('white') ? 'White Noise' :
+                            track.type.includes('pink') ? 'Pink Noise' :
+                            track.type.includes('brown') ? 'Brown Noise' : 'Audio';
+                        return `<span>🔊 Track ${index + 1}: ${track.codec.toUpperCase()} @ ${track.bitrate} (${audioTypeName})</span>`;
+                    }).join('');
+
+                    const videoHtml = stream.config.audioOnly ?
+                        '<span style="font-weight: 600; color: #2d5016;">🎵 Audio Only</span>' :
+                        `<span>🎬 ${stream.config.videoCodec} @ ${stream.config.videoBitrate}</span>`;
+
+                    return `
                     <div class="stream-item">
                         <div class="stream-info">
                             <div class="stream-id">${stream.streamId}</div>
@@ -444,13 +546,16 @@
                                 <span class="status-badge status-active">Active</span>
                             </div>
                             <div class="stream-details" style="margin-top: 5px;">
-                                <span>🎬 ${stream.config.videoCodec} @ ${stream.config.videoBitrate}</span>
-                                <span>🔊 ${stream.config.audioCodec} @ ${stream.config.audioBitrate}</span>
+                                ${videoHtml}
+                            </div>
+                            <div class="stream-details" style="margin-top: 5px;">
+                                ${audioTracksHtml}
                             </div>
                         </div>
                         <button class="btn-danger" onclick="stopStream('${stream.streamId}')">Stop</button>
                     </div>
-                `).join('');
+                `;
+                }).join('');
             } catch (error) {
                 console.error('Failed to load streams:', error);
             }
@@ -497,131 +602,6 @@
             setTimeout(() => {
                 notification.remove();
             }, 3000);
-        }
-
-        // Save current configuration
-        async function saveConfiguration() {
-            const configName = prompt('Enter a name for this configuration:');
-            if (!configName) return;
-
-            const configData = {
-                name: configName,
-                testPattern: document.getElementById('testPattern').value,
-                resolution: document.getElementById('resolution').value,
-                srtHost: document.getElementById('srtHost').value,
-                srtPort: document.getElementById('srtPort').value,
-                srtMode: document.getElementById('srtMode').value,
-                videoCodec: document.getElementById('videoCodec').value,
-                videoBitrate: document.getElementById('videoBitrate').value,
-                audioCodec: document.getElementById('audioCodec').value,
-                audioBitrate: document.getElementById('audioBitrate').value
-            };
-
-            try {
-                const response = await fetch(`${API_URL}/api/config/save`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(configData)
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showNotification('Configuration saved successfully!', 'success');
-                } else {
-                    showNotification(`Error: ${result.error}`, 'error');
-                }
-            } catch (error) {
-                showNotification(`Failed to save configuration: ${error.message}`, 'error');
-            }
-        }
-
-        // Show and load saved configurations
-        async function showLoadConfigs() {
-            try {
-                const response = await fetch(`${API_URL}/api/config/list`);
-                const data = await response.json();
-
-                const card = document.getElementById('savedConfigsCard');
-                const list = document.getElementById('savedConfigsList');
-
-                if (response.ok && data.configurations && data.configurations.length > 0) {
-                    card.style.display = 'block';
-                    list.innerHTML = data.configurations.map(config => `
-                        <div class="stream-item">
-                            <div class="stream-info">
-                                <div class="stream-id">${config.name}</div>
-                                <div class="stream-details">
-                                    <span>📡 ${config.srt_host}:${config.srt_port}</span>
-                                    <span>🎬 ${config.video_codec} @ ${config.video_bitrate}</span>
-                                    <span>📐 ${config.resolution}</span>
-                                </div>
-                            </div>
-                            <div style="display: flex; gap: 10px;">
-                                <button class="btn-primary" onclick="loadConfiguration('${config.name}')">Load</button>
-                                <button class="btn-danger" onclick="deleteConfiguration('${config.name}')">Delete</button>
-                            </div>
-                        </div>
-                    `).join('');
-                } else {
-                    card.style.display = 'none';
-                    showNotification('No saved configurations found', 'error');
-                }
-            } catch (error) {
-                showNotification(`Failed to load configurations: ${error.message}`, 'error');
-            }
-        }
-
-        // Load a specific configuration
-        async function loadConfiguration(name) {
-            try {
-                const response = await fetch(`${API_URL}/api/config/${name}`);
-                const data = await response.json();
-
-                if (response.ok && data.config) {
-                    const config = data.config;
-                    document.getElementById('testPattern').value = config.test_pattern;
-                    document.getElementById('resolution').value = config.resolution;
-                    document.getElementById('srtHost').value = config.srt_host;
-                    document.getElementById('srtPort').value = config.srt_port;
-                    document.getElementById('srtMode').value = config.srt_mode;
-                    document.getElementById('videoCodec').value = config.video_codec;
-                    document.getElementById('videoBitrate').value = config.video_bitrate;
-                    document.getElementById('audioCodec').value = config.audio_codec;
-                    document.getElementById('audioBitrate').value = config.audio_bitrate;
-
-                    document.getElementById('savedConfigsCard').style.display = 'none';
-                    showNotification(`Configuration "${name}" loaded!`, 'success');
-                } else {
-                    showNotification(`Error: ${data.error}`, 'error');
-                }
-            } catch (error) {
-                showNotification(`Failed to load configuration: ${error.message}`, 'error');
-            }
-        }
-
-        // Delete a configuration
-        async function deleteConfiguration(name) {
-            if (!confirm(`Are you sure you want to delete configuration "${name}"?`)) {
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_URL}/api/config/${name}`, {
-                    method: 'DELETE'
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showNotification('Configuration deleted successfully!', 'success');
-                    showLoadConfigs(); // Refresh the list
-                } else {
-                    showNotification(`Error: ${result.error}`, 'error');
-                }
-            } catch (error) {
-                showNotification(`Failed to delete configuration: ${error.message}`, 'error');
-            }
         }
     </script>
 </body>

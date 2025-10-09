@@ -4,44 +4,13 @@ const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const { spawn } = require('child_process');
 const path = require('path');
-const Anthropic = require('@anthropic-ai/sdk');
-const nano = require('nano');
+const swaggerUi = require('swagger-ui-express');
+const swaggerSpec = require('./swagger');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const MAX_STREAMS = parseInt(process.env.MAX_STREAMS || '10');
 const API_KEY = process.env.API_KEY || null;
-const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || null;
-const COUCHDB_URL = process.env.COUCHDB_URL || null;
-
-// Initialize Anthropic client
-const anthropic = ANTHROPIC_API_KEY ? new Anthropic({
-  apiKey: ANTHROPIC_API_KEY
-}) : null;
-
-// Initialize CouchDB connection
-let db = null;
-if (COUCHDB_URL) {
-  try {
-    const couchdb = nano(COUCHDB_URL);
-    const dbName = 'stream_configurations';
-
-    // Initialize database
-    couchdb.db.get(dbName).then(() => {
-      console.log(`CouchDB database '${dbName}' already exists`);
-      db = couchdb.db.use(dbName);
-    }).catch(async () => {
-      console.log(`Creating CouchDB database '${dbName}'...`);
-      await couchdb.db.create(dbName);
-      db = couchdb.db.use(dbName);
-      console.log('CouchDB database created successfully');
-    });
-  } catch (error) {
-    console.error('Failed to connect to CouchDB:', error.message);
-  }
-} else {
-  console.log('Database not configured (set COUCHDB_URL to enable)');
-}
 
 // Store active streams
 const activeStreams = new Map();
@@ -58,6 +27,15 @@ const VALID_RESOLUTIONS = {
   '854x480': true,
   '640x360': true
 };
+const VALID_AUDIO_TYPES = [
+  'sine:frequency=1000',
+  'sine:frequency=440',
+  'sine:frequency=261.63',
+  'sine:frequency=329.63',
+  'anoisesrc=amplitude=0.1:color=white',
+  'anoisesrc=amplitude=0.1:color=pink',
+  'anoisesrc=amplitude=0.1:color=brown'
+];
 
 // Input validation functions
 function validateStreamId(streamId) {
@@ -128,6 +106,58 @@ app.use(bodyParser.json({ limit: '10kb' })); // Limit request size
 app.use(express.static('public'));
 app.use('/api', apiLimiter);
 
+// Swagger documentation
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+  customCss: '.swagger-ui .topbar { display: none }',
+  customSiteTitle: 'SRT Stream Generator API Docs'
+}));
+
+/**
+ * @openapi
+ * /api/stream/start:
+ *   post:
+ *     summary: Start a new SRT stream
+ *     description: Creates and starts a new FFmpeg SRT stream with the specified configuration
+ *     tags:
+ *       - Streams
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/StreamConfig'
+ *     responses:
+ *       200:
+ *         description: Stream started successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               allOf:
+ *                 - $ref: '#/components/schemas/Success'
+ *                 - type: object
+ *                   properties:
+ *                     streamId:
+ *                       type: string
+ *                       description: The created stream ID
+ *       400:
+ *         description: Invalid request parameters
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       409:
+ *         description: Stream ID already exists
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       429:
+ *         description: Maximum number of streams reached or rate limit exceeded
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ */
 // Start a new SRT stream
 app.post('/api/stream/start', authenticate, streamLimiter, (req, res) => {
   const {
@@ -136,11 +166,11 @@ app.post('/api/stream/start', authenticate, streamLimiter, (req, res) => {
     srtPort,
     srtMode,
     videoBitrate,
-    audioBitrate,
     videoCodec,
-    audioCodec,
     resolution,
-    testPattern
+    testPattern,
+    audioTracks,
+    audioOnly
   } = req.body;
 
   // Validate required parameters
@@ -174,38 +204,82 @@ app.post('/api/stream/start', authenticate, streamLimiter, (req, res) => {
 
   const validatedSrtMode = VALID_SRT_MODES.includes(srtMode) ? srtMode : 'caller';
 
-  // Validate test pattern
-  const validatedPattern = VALID_TEST_PATTERNS.includes(testPattern) ? testPattern : 'testsrc';
+  // Validate video parameters only if not audio-only
+  let validatedPattern, validatedResolution, width, height, validatedVideoCodec, validatedVideoBitrate;
 
-  // Validate resolution
-  const validatedResolution = VALID_RESOLUTIONS[resolution] ? resolution : '1280x720';
-  const [width, height] = validatedResolution.split('x').map(Number);
+  if (!audioOnly) {
+    validatedPattern = VALID_TEST_PATTERNS.includes(testPattern) ? testPattern : 'testsrc';
+    validatedResolution = VALID_RESOLUTIONS[resolution] ? resolution : '1280x720';
+    [width, height] = validatedResolution.split('x').map(Number);
+    validatedVideoCodec = VALID_VIDEO_CODECS.includes(videoCodec) ? videoCodec : 'libx264';
+    validatedVideoBitrate = validateBitrate(videoBitrate) ? videoBitrate : '2000k';
+  }
 
-  // Validate video codec
-  const validatedVideoCodec = VALID_VIDEO_CODECS.includes(videoCodec) ? videoCodec : 'libx264';
+  // Validate audio tracks (must have at least 1, max 3)
+  if (!Array.isArray(audioTracks) || audioTracks.length < 1 || audioTracks.length > 3) {
+    return res.status(400).json({ error: 'Must provide between 1 and 3 audio tracks' });
+  }
 
-  // Validate audio codec
-  const validatedAudioCodec = VALID_AUDIO_CODECS.includes(audioCodec) ? audioCodec : 'aac';
+  const validatedAudioTracks = audioTracks.map((track, index) => {
+    const validatedType = VALID_AUDIO_TYPES.includes(track.type) ? track.type : 'sine:frequency=1000';
+    const validatedCodec = VALID_AUDIO_CODECS.includes(track.codec) ? track.codec : 'aac';
+    const validatedBitrate = validateBitrate(track.bitrate) ? track.bitrate : '128k';
 
-  // Validate bitrates
-  const validatedVideoBitrate = validateBitrate(videoBitrate) ? videoBitrate : '2000k';
-  const validatedAudioBitrate = validateBitrate(audioBitrate) ? audioBitrate : '128k';
+    return {
+      type: validatedType,
+      codec: validatedCodec,
+      bitrate: validatedBitrate
+    };
+  });
 
   // Build FFmpeg command with validated/sanitized inputs
-  const ffmpegArgs = [
-    '-re',
-    '-f', 'lavfi',
-    '-i', `${validatedPattern}=size=${width}x${height}:rate=30`,
-    '-f', 'lavfi',
-    '-i', 'sine=frequency=1000:sample_rate=48000',
-    '-c:v', validatedVideoCodec,
-    '-b:v', validatedVideoBitrate,
-    '-preset', 'ultrafast',
-    '-tune', 'zerolatency',
-    '-c:a', validatedAudioCodec,
-    '-b:a', validatedAudioBitrate,
-    '-f', 'mpegts'
-  ];
+  const ffmpegArgs = ['-re'];
+
+  // Add video input only if not audio-only
+  if (!audioOnly) {
+    ffmpegArgs.push(
+      '-f', 'lavfi',
+      '-i', `${validatedPattern}=size=${width}x${height}:rate=30`
+    );
+  }
+
+  // Add audio inputs
+  validatedAudioTracks.forEach(track => {
+    ffmpegArgs.push('-f', 'lavfi');
+
+    // Determine the audio source based on type
+    // For sine waves, extract frequency and build proper filter
+    if (track.type.startsWith('sine:')) {
+      const freqMatch = track.type.match(/frequency=([0-9.]+)/);
+      const frequency = freqMatch ? freqMatch[1] : '1000';
+      ffmpegArgs.push('-i', `sine=frequency=${frequency}:sample_rate=48000`);
+    } else if (track.type.startsWith('anoisesrc')) {
+      // For noise, extract color type
+      const colorMatch = track.type.match(/color=(\w+)/);
+      const color = colorMatch ? colorMatch[1] : 'white';
+      ffmpegArgs.push('-i', `anoisesrc=color=${color}:sample_rate=48000:amplitude=0.1`);
+    }
+  });
+
+  // Add video encoding options only if not audio-only
+  if (!audioOnly) {
+    ffmpegArgs.push(
+      '-c:v', validatedVideoCodec,
+      '-b:v', validatedVideoBitrate,
+      '-preset', 'ultrafast',
+      '-tune', 'zerolatency'
+    );
+  }
+
+  // Add audio encoding options for each track
+  validatedAudioTracks.forEach((track, index) => {
+    ffmpegArgs.push(
+      `-c:a:${index}`, track.codec,
+      `-b:a:${index}`, track.bitrate
+    );
+  });
+
+  ffmpegArgs.push('-f', 'mpegts');
 
   // Build SRT URL with validated parameters
   const srtUrl = `srt://${srtHost}:${srtPort}?mode=${validatedSrtMode}`;
@@ -246,13 +320,17 @@ app.post('/api/stream/start', authenticate, streamLimiter, (req, res) => {
     srtHost,
     srtPort,
     srtMode: validatedSrtMode,
-    testPattern: validatedPattern,
-    resolution: validatedResolution,
-    videoCodec: validatedVideoCodec,
-    videoBitrate: validatedVideoBitrate,
-    audioCodec: validatedAudioCodec,
-    audioBitrate: validatedAudioBitrate
+    audioOnly: !!audioOnly,
+    audioTracks: validatedAudioTracks
   };
+
+  // Only add video config if not audio-only
+  if (!audioOnly) {
+    validatedConfig.testPattern = validatedPattern;
+    validatedConfig.resolution = validatedResolution;
+    validatedConfig.videoCodec = validatedVideoCodec;
+    validatedConfig.videoBitrate = validatedVideoBitrate;
+  }
 
   activeStreams.set(streamId, {
     process: ffmpegProcess,
@@ -267,6 +345,46 @@ app.post('/api/stream/start', authenticate, streamLimiter, (req, res) => {
   });
 });
 
+/**
+ * @openapi
+ * /api/stream/stop:
+ *   post:
+ *     summary: Stop an active stream
+ *     description: Stops and removes an active SRT stream
+ *     tags:
+ *       - Streams
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - streamId
+ *             properties:
+ *               streamId:
+ *                 type: string
+ *                 description: The stream ID to stop
+ *     responses:
+ *       200:
+ *         description: Stream stopped successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Success'
+ *       400:
+ *         description: Invalid stream ID
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       404:
+ *         description: Stream not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ */
 // Stop a stream
 app.post('/api/stream/stop', authenticate, streamLimiter, (req, res) => {
   const { streamId } = req.body;
@@ -299,25 +417,59 @@ app.post('/api/stream/stop', authenticate, streamLimiter, (req, res) => {
   }
 });
 
+/**
+ * @openapi
+ * /api/streams:
+ *   get:
+ *     summary: Get all active streams
+ *     description: Returns a list of all currently active SRT streams
+ *     tags:
+ *       - Streams
+ *     responses:
+ *       200:
+ *         description: List of active streams
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 streams:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/StreamInfo'
+ *                 total:
+ *                   type: integer
+ *                   description: Total number of active streams
+ *                 maxStreams:
+ *                   type: integer
+ *                   description: Maximum allowed streams
+ */
 // Get list of active streams
 app.get('/api/streams', authenticate, (req, res) => {
-  const streams = Array.from(activeStreams.entries()).map(([id, data]) => ({
-    streamId: id,
-    // Only expose safe config data (no sensitive info)
-    config: {
+  const streams = Array.from(activeStreams.entries()).map(([id, data]) => {
+    const config = {
       srtHost: data.config.srtHost,
       srtPort: data.config.srtPort,
       srtMode: data.config.srtMode,
-      testPattern: data.config.testPattern,
-      resolution: data.config.resolution,
-      videoCodec: data.config.videoCodec,
-      videoBitrate: data.config.videoBitrate,
-      audioCodec: data.config.audioCodec,
-      audioBitrate: data.config.audioBitrate
-    },
-    startTime: data.startTime,
-    uptime: Math.floor((Date.now() - data.startTime) / 1000)
-  }));
+      audioOnly: data.config.audioOnly,
+      audioTracks: data.config.audioTracks
+    };
+
+    // Only include video config if not audio-only
+    if (!data.config.audioOnly) {
+      config.testPattern = data.config.testPattern;
+      config.resolution = data.config.resolution;
+      config.videoCodec = data.config.videoCodec;
+      config.videoBitrate = data.config.videoBitrate;
+    }
+
+    return {
+      streamId: id,
+      config,
+      startTime: data.startTime,
+      uptime: Math.floor((Date.now() - data.startTime) / 1000)
+    };
+  });
 
   res.json({
     streams,
@@ -326,6 +478,47 @@ app.get('/api/streams', authenticate, (req, res) => {
   });
 });
 
+/**
+ * @openapi
+ * /api/stream/{streamId}:
+ *   get:
+ *     summary: Get specific stream status
+ *     description: Returns detailed information about a specific active stream
+ *     tags:
+ *       - Streams
+ *     parameters:
+ *       - in: path
+ *         name: streamId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The stream ID
+ *     responses:
+ *       200:
+ *         description: Stream information
+ *         content:
+ *           application/json:
+ *             schema:
+ *               allOf:
+ *                 - $ref: '#/components/schemas/StreamInfo'
+ *                 - type: object
+ *                   properties:
+ *                     active:
+ *                       type: boolean
+ *                       description: Whether the stream is active
+ *       400:
+ *         description: Invalid stream ID
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       404:
+ *         description: Stream not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ */
 // Get status of a specific stream
 app.get('/api/stream/:streamId', authenticate, (req, res) => {
   const { streamId } = req.params;
@@ -350,236 +543,39 @@ app.get('/api/stream/:streamId', authenticate, (req, res) => {
   });
 });
 
-// Save stream configuration
-app.post('/api/config/save', authenticate, async (req, res) => {
-  if (!db) {
-    return res.status(503).json({
-      error: 'Database not configured. Set COUCHDB_URL to enable configuration saving.'
-    });
-  }
-
-  const {
-    name,
-    testPattern,
-    resolution,
-    srtHost,
-    srtPort,
-    srtMode,
-    videoCodec,
-    videoBitrate,
-    audioCodec,
-    audioBitrate
-  } = req.body;
-
-  if (!name) {
-    return res.status(400).json({ error: 'Configuration name is required' });
-  }
-
-  // Validate name
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) {
-    return res.status(400).json({
-      error: 'Invalid configuration name. Use only alphanumeric characters, hyphens, and underscores (1-64 chars)'
-    });
-  }
-
-  try {
-    const configDoc = {
-      _id: name,
-      type: 'stream_configuration',
-      test_pattern: testPattern,
-      resolution,
-      srt_host: srtHost,
-      srt_port: srtPort,
-      srt_mode: srtMode,
-      video_codec: videoCodec,
-      video_bitrate: videoBitrate,
-      audio_codec: audioCodec,
-      audio_bitrate: audioBitrate,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
-
-    // Try to get existing document to update
-    try {
-      const existing = await db.get(name);
-      configDoc._rev = existing._rev;
-      configDoc.created_at = existing.created_at;
-    } catch (err) {
-      // Document doesn't exist, will create new
-    }
-
-    const result = await db.insert(configDoc);
-
-    res.json({
-      success: true,
-      message: 'Configuration saved successfully',
-      config: { ...configDoc, _rev: result.rev }
-    });
-  } catch (error) {
-    console.error('Database error:', error.message);
-    res.status(500).json({
-      error: 'Failed to save configuration',
-      message: error.message
-    });
-  }
-});
-
-// Get all saved configurations
-app.get('/api/config/list', authenticate, async (req, res) => {
-  if (!db) {
-    return res.status(503).json({
-      error: 'Database not configured'
-    });
-  }
-
-  try {
-    const result = await db.list({ include_docs: true });
-    const configurations = result.rows
-      .filter(row => row.doc && row.doc.type === 'stream_configuration')
-      .map(row => row.doc)
-      .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
-
-    res.json({
-      success: true,
-      configurations
-    });
-  } catch (error) {
-    console.error('Database error:', error.message);
-    res.status(500).json({
-      error: 'Failed to fetch configurations',
-      message: error.message
-    });
-  }
-});
-
-// Get a specific configuration by name
-app.get('/api/config/:name', authenticate, async (req, res) => {
-  if (!db) {
-    return res.status(503).json({
-      error: 'Database not configured'
-    });
-  }
-
-  const { name } = req.params;
-
-  try {
-    const config = await db.get(name);
-
-    if (!config || config.type !== 'stream_configuration') {
-      return res.status(404).json({
-        error: 'Configuration not found'
-      });
-    }
-
-    res.json({
-      success: true,
-      config
-    });
-  } catch (error) {
-    if (error.statusCode === 404) {
-      return res.status(404).json({
-        error: 'Configuration not found'
-      });
-    }
-    console.error('Database error:', error.message);
-    res.status(500).json({
-      error: 'Failed to fetch configuration',
-      message: error.message
-    });
-  }
-});
-
-// Delete a configuration
-app.delete('/api/config/:name', authenticate, async (req, res) => {
-  if (!db) {
-    return res.status(503).json({
-      error: 'Database not configured'
-    });
-  }
-
-  const { name } = req.params;
-
-  try {
-    const config = await db.get(name);
-    await db.destroy(name, config._rev);
-
-    res.json({
-      success: true,
-      message: 'Configuration deleted successfully'
-    });
-  } catch (error) {
-    if (error.statusCode === 404) {
-      return res.status(404).json({
-        error: 'Configuration not found'
-      });
-    }
-    console.error('Database error:', error.message);
-    res.status(500).json({
-      error: 'Failed to delete configuration',
-      message: error.message
-    });
-  }
-});
-
-// Get codec information using Anthropic API
-app.get('/api/codec-info', async (req, res) => {
-  if (!anthropic) {
-    return res.status(503).json({
-      error: 'Codec info service unavailable. ANTHROPIC_API_KEY not configured.'
-    });
-  }
-
-  const codec = req.query.codec;
-
-  if (!codec) {
-    return res.status(400).json({
-      error: 'Codec parameter is required'
-    });
-  }
-
-  try {
-    const message = await anthropic.messages.create({
-      model: 'claude-3-5-sonnet-20241022',
-      max_tokens: 1024,
-      messages: [{
-        role: 'user',
-        content: `Provide technical information about the video codec "${codec}". Include: 1) What it is and its purpose, 2) Key features and advantages, 3) Common use cases, 4) Performance characteristics. Keep it concise but informative (4-6 sentences).`
-      }]
-    });
-
-    const codecInfo = message.content[0].text;
-
-    res.json({
-      success: true,
-      codec,
-      info: codecInfo,
-      timestamp: new Date().toISOString()
-    });
-  } catch (error) {
-    console.error('Anthropic API error:', error.message);
-    res.status(500).json({
-      error: 'Failed to fetch codec information',
-      message: error.message
-    });
-  }
-});
-
+/**
+ * @openapi
+ * /health:
+ *   get:
+ *     summary: Health check endpoint
+ *     description: Returns the health status of the service
+ *     tags:
+ *       - Health
+ *     responses:
+ *       200:
+ *         description: Service is healthy
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 status:
+ *                   type: string
+ *                   example: ok
+ *                 activeStreams:
+ *                   type: integer
+ *                   description: Number of currently active streams
+ */
 // Health check
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
-    activeStreams: activeStreams.size,
-    weatherServiceEnabled: !!anthropic
+    activeStreams: activeStreams.size
   });
 });
 
 app.listen(PORT, () => {
   console.log(`SRT Stream Generator running on port ${PORT}`);
-  if (anthropic) {
-    console.log('Weather service enabled (Anthropic API configured)');
-  } else {
-    console.log('Weather service disabled (set ANTHROPIC_API_KEY to enable)');
-  }
 });
 
 // Cleanup on exit
